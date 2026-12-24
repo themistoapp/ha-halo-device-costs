@@ -1,15 +1,19 @@
 """Finding, pricing and keeping charging sessions."""
 
+import asyncio
 import json
+import select
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from homeassistant.components.recorder import get_instance
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import SupportsResponse
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.components.recorder.common import async_wait_recording_done
 
 from custom_components.device_costs.const import DOMAIN
@@ -25,6 +29,7 @@ from custom_components.device_costs.sessions import (
 from .test_costs import NOW, OFF, PEAK, THIS_HOUR, H, edf, seed, settle, setup  # noqa: F401
 
 M = 60
+DAY_ONE = (THIS_HOUR - timedelta(days=149)).date()
 CAR = "sensor.car_power"
 TRACK = {"track": True, "min_power": 1.0, "start_after": 2, "end_after": 15}
 EV = {"EV": {"source_entity": CAR, "sessions": TRACK}}
@@ -271,6 +276,49 @@ async def test_prices_later_and_turning_off(hass, freezer, setup, folder):  # no
     await settle(hass)
     assert entity(hass, "binary_sensor", "charging") is None
     assert entity(hass, "sensor", "cost_today")
+
+
+@pytest.mark.parametrize("problem", ["slow", "broken"])
+async def test_shown_before_prices(hass, freezer, setup, problem):  # noqa: F811
+    price, _, _ = edf(hass)
+    answer = asyncio.Event()
+
+    async def get_rates(call):
+        if problem == "broken":
+            raise KeyError("rates")
+        await answer.wait()
+        return {"rates": [{"start": call.data["start"], "price": OFF, "off_peak": True}]}
+
+    hass.services.async_register("edf_kraken", "get_rates", get_rates, supports_response=SupportsResponse.ONLY)
+    # Two charges five months apart, so they're priced separately.
+    await seed(
+        hass, CAR, THIS_HOUR - 150 * 24 * H, THIS_HOUR,
+        lambda h: 7000 if h.hour in (4, 5) and h.date() in (THIS_HOUR.date(), DAY_ONE) else 0, "W",
+    )
+    get_instance(hass).states_manager._oldest_ts = NOW.timestamp()
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=price, data={"price_entity": price, "scale": 1.0, "currency": "GBP"},
+        subentries_data=[
+            ConfigSubentryData(data=EV["EV"], subentry_type="device", title="EV", unique_id=None, subentry_id="ev")
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    told = []
+    tracker(entry).async_listen(lambda: told.append(tracker(entry).overview()))
+    for _ in range(500):
+        await asyncio.sleep(0)
+        if told:
+            break
+        await hass.async_add_executor_job(select.select, [], [], [], 0.01)
+    assert told[0]["ready"]
+    assert told[0]["session"]["kwh"] == 14.0
+    assert told[0]["session"]["cost"] is None
+    assert told[0]["this_month"]["pricing"]
+    answer.set()
+    await settle(hass)
+    costs = [s["cost"] for s in tracker(entry).sessions]
+    assert costs == ([None, None] if problem == "broken" else [1.4, 1.4])
 
 
 async def test_other_price_sensor_settles_after_the_hour(hass, freezer, setup):  # noqa: F811

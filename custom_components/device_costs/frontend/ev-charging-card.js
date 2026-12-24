@@ -197,7 +197,7 @@ class EvChargingCard extends HTMLElement {
       <div>${bar}<div class="bands"><div><div class="lab"><i class="off"></i>Off-peak</div><div class="mid">${this._money(s.off_peak_cost)} ${kwh(s.off_peak_kwh)}</div></div>
         <div class="right"><div class="lab"><i class="peak"></i>Peak</div><div class="mid">${kwh(s.peak_kwh)} ${this._money(s.peak_cost)}</div></div></div></div>
       ${this._marks(s)}
-      <button type="button" class="foot" data-do="open" aria-label="Sessions by month"><span class="mo"><span class="cut">${esc(this._monthName(m.key, d.months))}</span><span class="lab">${left ? `${left} to mark` : any ? "All marked" : "No sessions"}</span></span>
+      <button type="button" class="foot" data-do="open" aria-label="Sessions by month"><span class="mo"><span class="cut">${esc(this._monthName(m.key, d.months))}</span><span class="lab">${m.pricing ? "Getting prices…" : left ? `${left} to mark` : any ? "All marked" : "No sessions"}</span></span>
         ${MARKS.map(([k, label]) => `<span><span class="t ${k}">${label}</span><span class="mid">${this._money(m[k].cost)}</span></span>`).join("")}${icon("next", "chev")}</button>
     </div>`;
   }
@@ -214,7 +214,7 @@ class EvChargingCard extends HTMLElement {
       <div class="list">${m.sessions.map((s) => {
         const now = s.live && d.charging;
         return `<div class="row"><div class="what"><div class="day">${this._day(s.start)}</div><div class="sub cut${now ? " on" : ""}">${now ? "Charging now" : this._span(s)}</div></div>
-          <div class="right"><div class="amt">${this._money(s.cost)}</div><div class="sub">${s.kwh.toFixed(1)} kWh</div></div>${this._marks(s)}</div>`;
+          <div class="right"><div class="amt">${s.cost == null && s.final ? "No price" : this._money(s.cost)}</div><div class="sub">${s.kwh.toFixed(1)} kWh</div></div>${this._marks(s)}</div>`;
       }).join("") || `<div class="empty">No sessions this month.</div>`}</div>`;
   }
 }

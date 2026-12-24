@@ -63,6 +63,9 @@ TICK = timedelta(minutes=1)
 SAVE_CHARGING, SAVE_IDLE = 300, 3600
 PRICES_FOR = 1800
 RETRY_PRICES = 120
+PRICE_TIMEOUT = 180
+# Past sessions are priced this many days at a time, newest first.
+PRICE_SPAN = 60 * 86400
 DAY = 86400
 
 DATA_STORE: HassKey[SessionStore] = HassKey(f"{DOMAIN}_session_store")
@@ -132,6 +135,8 @@ class SessionTracker:
         self._live_prices: tuple[str, float, PriceHistory] | None = None
         self._dirty_months: set[str] = set()
         self._month = ""
+        self._pricing: asyncio.Task[None] | None = None
+        self._price_error: str | None = None
 
     # Starting and stopping
 
@@ -179,7 +184,6 @@ class SessionTracker:
             self._waiting += self._detector.feed(dt_util.utcnow().timestamp(), self._kw(state))
         self._dirty_months |= {month_of(r["start"]) for r in self.sessions}
         await self._process()
-        await self._save()
 
     async def _replay(self) -> None:
         recorder = get_instance(self.hass)
@@ -272,7 +276,7 @@ class SessionTracker:
             return
         now = dt_util.utcnow().timestamp()
         self._waiting += self._detector.advance(now)
-        unpriced = now >= self._price_after and any(not r["final"] for r in self.sessions[-50:])
+        unpriced = now >= self._price_after and any(not r["final"] for r in self.sessions)
         if self._waiting or self._detector.is_open or self._live or unpriced:
             await self._process()
         elif self._month != month_of(now):
@@ -282,7 +286,7 @@ class SessionTracker:
             await self._save()
 
     async def _process(self) -> None:
-        """Record sessions that ended, price what needs it and tell everyone."""
+        """Record sessions that ended and tell everyone, then price what needs it."""
         async with self._lock:
             new, self._waiting = self._waiting, []
             for session in new:
@@ -292,18 +296,35 @@ class SessionTracker:
             if new:
                 self.sessions.sort(key=lambda r: r["start"])
                 self._price_after = 0.0
-            priced = await self._price_sessions()
-            await self._price_live()
-            if new or priced:
                 await self._save()
-            await self._write_csv()
+            # Shown before anything is priced, as prices can be slow or fail.
+            self._refresh_live()
+            self._notify()
+            await self._price_live()
         self._notify()
+        now = dt_util.utcnow().timestamp()
+        waiting = now >= self._price_after and any(not r["final"] for r in self.sessions)
+        if waiting and (self._pricing is None or self._pricing.done()):
+            self._pricing = self._entry.async_create_background_task(
+                self.hass, self._price_sessions(), f"{DOMAIN} session prices"
+            )
+        elif not waiting:
+            await self._write_csv()
 
     async def _prices(self, start: float, end: float) -> PriceHistory:
-        prices = await async_price_history(
-            self.hass, self._price_entity, self._scale, dt_util.utc_from_timestamp(start),
-            dt_util.utc_from_timestamp(end),
-        )
+        try:
+            async with asyncio.timeout(PRICE_TIMEOUT):
+                prices = await async_price_history(
+                    self.hass, self._price_entity, self._scale, dt_util.utc_from_timestamp(start),
+                    dt_util.utc_from_timestamp(end),
+                )
+        except PriceError:
+            raise
+        except TimeoutError as err:
+            raise PriceError(f"no answer from {self._price_entity} in {PRICE_TIMEOUT} seconds") from err
+        except Exception as err:
+            _LOGGER.exception("Unexpected error getting prices for %s", self.name)
+            raise PriceError(repr(err)) from err
         if provider_for(self.hass, self._price_entity):
             return prices
         # Statistics stop at the last full hour, so the price now covers this one.
@@ -317,47 +338,61 @@ class SessionTracker:
         hour = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
         return prices.with_price(Price(hour, now, None))
 
-    async def _price_sessions(self) -> bool:
-        now = dt_util.utcnow().timestamp()
-        todo = [r for r in self.sessions if not r["final"]]
-        if not todo or now < self._price_after:
-            return False
-        try:
-            prices = await self._prices(min(r["start"] for r in todo) - 300, max(r["end"] for r in todo) + 300)
-        except PriceError as err:
-            _LOGGER.debug("No prices for %s's sessions yet: %s", self.name, err)
-            self._price_after = now + RETRY_PRICES
-            return False
+    async def _price_sessions(self) -> None:
         exact = provider_for(self.hass, self._price_entity) is not None
-        for record in todo:
-            record |= price_use(record_use(record), prices) or NO_PRICE | {"rates": []}
-            # Other price sensors settle once the last hour's statistics are in.
-            record["final"] = exact or now >= (record["end"] // 3600 + 1) * 3600 + 360
-            self._dirty_months.add(month_of(record["start"]))
-        self._price_after = now + PRICES_FOR / 3
-        return True
+        todo = [r for r in self.sessions if not r["final"]]
+        while todo:
+            newest = todo[-1]["end"]
+            batch = [r for r in todo if r["start"] > newest - PRICE_SPAN] or todo[-1:]
+            todo = todo[: -len(batch)]
+            now = dt_util.utcnow().timestamp()
+            try:
+                prices = await self._prices(batch[0]["start"] - 300, newest + 300)
+            except PriceError as err:
+                if str(err) != self._price_error:
+                    _LOGGER.warning("Can't price %s's sessions yet, still trying: %s", self.name, err)
+                self._price_error = str(err)
+                self._price_after = now + RETRY_PRICES
+                break
+            self._price_error = None
+            for record in batch:
+                record |= price_use(record_use(record), prices) or NO_PRICE | {"rates": []}
+                # Other price sensors settle once the last hour's statistics are in.
+                record["final"] = exact or now >= (record["end"] // 3600 + 1) * 3600 + 360
+                self._dirty_months.add(month_of(record["start"]))
+            self._price_after = now + PRICES_FOR / 3
+            await self._save()
+            self._notify()
+        async with self._lock:
+            await self._write_csv()
 
-    async def _price_live(self) -> None:
+    @callback
+    def _refresh_live(self) -> None:
+        """The session so far, at the prices already known for it."""
         session = self._detector.current
         if session is None:
             self._live = self._live_prices = None
             return
-        now = dt_util.utcnow().timestamp()
-        record = to_record(session, self._live_mark(session.id))
         known = self._live_prices
-        if not known or known[0] != session.id or now >= known[1]:
-            try:
-                prices = await self._prices(session.start - 300, now + 3600)
-                self._live_prices = known = (session.id, now + PRICES_FOR, prices)
-            except PriceError as err:
-                _LOGGER.debug("No live price for %s yet: %s", self.name, err)
-                if known and known[0] == session.id:
-                    known = (known[0], now + RETRY_PRICES, known[2])
-                else:
-                    known = (session.id, now + RETRY_PRICES, PriceHistory([]))
-                self._live_prices = known
-        record |= price_use(session.use, known[2]) or {}
-        self._live = record
+        if known and known[0] != session.id:
+            known = self._live_prices = None
+        self._live = to_record(session, self._live_mark(session.id))
+        if known:
+            self._live |= price_use(session.use, known[2]) or {}
+
+    async def _price_live(self) -> None:
+        now = dt_util.utcnow().timestamp()
+        known = self._live_prices
+        if self._live is None or (known and now < known[1]):
+            return
+        session_id = self._live["id"]
+        try:
+            prices = await self._prices(self._live["start"] - 300, now + 3600)
+            self._live_prices = (session_id, now + PRICES_FOR, prices)
+        except PriceError as err:
+            _LOGGER.debug("No live price for %s yet: %s", self.name, err)
+            self._live_prices = (session_id, now + RETRY_PRICES, known[2] if known else PriceHistory([]))
+        self._refresh_live()
 
     def _live_mark(self, session_id: str) -> str | None:
         mark = self._data.get("live_mark")
@@ -403,10 +438,11 @@ class SessionTracker:
                 "kwh": round(sum(r["kwh"] for r in mine), 1),
                 "count": len(mine),
             }
+        totals["pricing"] = any(r["cost"] is None and not r["final"] for r in rows)
         return {"key": key, **totals, "sessions": [self._brief(r) for r in reversed(rows)]}
 
     def _brief(self, record: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in record.items() if k not in ("use", "use_from", "rates", "final")} | {
+        return {k: v for k, v in record.items() if k not in ("use", "use_from", "rates")} | {
             "live": record is self._live
         }
 
