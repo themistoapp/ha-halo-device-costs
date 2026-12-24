@@ -8,10 +8,10 @@
   "dependencies": [
     "recorder"
   ],
-  "documentation": "https://github.com/themistoapp/ha-device-costs",
+  "documentation": "https://github.com/themistoapp/ha-halo-device-costs",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/themistoapp/ha-device-costs/issues",
+  "issue_tracker": "https://github.com/themistoapp/ha-halo-device-costs/issues",
   "requirements": [],
   "version": "0.1.0"
 }

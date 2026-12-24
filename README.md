@@ -10,7 +10,8 @@ These are estimates from your own sensors. They won't match your supplier's figu
 
 ## Set up
 
-1. In HACS, open the ⋮ menu → **Custom repositories** and add this repository as an
+1. In HACS, open the ⋮ menu → **Custom repositories** and add
+   `https://github.com/themistoapp/ha-halo-device-costs` as an
    **Integration**. Install **Device Costs** and restart Home Assistant.
 2. **Settings → Devices & services → Add integration → Device Costs**, and choose your price
    sensor.
