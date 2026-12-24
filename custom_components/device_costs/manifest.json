@@ -1,0 +1,17 @@
+{
+  "domain": "device_costs",
+  "name": "Device Costs",
+  "codeowners": [
+    "@themistoapp"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "recorder"
+  ],
+  "documentation": "https://github.com/themistoapp/ha-device-costs",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/themistoapp/ha-device-costs/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

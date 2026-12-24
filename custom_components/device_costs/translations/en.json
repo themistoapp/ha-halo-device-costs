@@ -1,0 +1,99 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "What do you pay for electricity?",
+        "data": {
+          "price_entity": "Price sensor"
+        },
+        "data_description": {
+          "price_entity": "A sensor in a currency per kWh. With EDF Energy (Kraken), pick your meter's Current rate: past tariffs are then looked up from EDF. Any other price sensor needs long-term statistics, and costs go back as far as those do."
+        }
+      },
+      "reconfigure": {
+        "title": "Change price sensor",
+        "description": "Every device's costs are worked out again from its history.",
+        "data": {
+          "price_entity": "Price sensor"
+        },
+        "data_description": {
+          "price_entity": "A sensor in a currency per kWh. With EDF Energy (Kraken), pick your meter's Current rate: past tariffs are then looked up from EDF. Any other price sensor needs long-term statistics, and costs go back as far as those do."
+        }
+      }
+    },
+    "error": {
+      "not_a_price": "That sensor's unit isn't a price per kWh, such as GBP/kWh.",
+      "no_statistics": "That sensor has no long-term statistics, so past prices aren't known."
+    },
+    "abort": {
+      "already_configured": "This price sensor is already set up.",
+      "reconfigure_successful": "Saved. Costs are being worked out again."
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Device",
+      "initiate_flow": {
+        "user": "Add device"
+      },
+      "step": {
+        "user": {
+          "title": "Add a device",
+          "description": "Its cost is worked out from its history as well as from now on.",
+          "data": {
+            "name": "Name",
+            "source_entity": "Energy or power sensor",
+            "power_entity": "Power sensor for current cost (optional)",
+            "exclude_entities": "Leave out (optional)"
+          },
+          "data_description": {
+            "source_entity": "An energy sensor (kWh) is best: its history is exact. A power sensor (W) works from its hourly average.",
+            "power_entity": "Only needed if the main sensor measures energy and you want a live cost per hour.",
+            "exclude_entities": "Sensors for loads this one also measures, such as a hot tub on the house board, so they aren't counted twice."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit device",
+          "description": "Changing the name or sensors works its costs out again from its history.",
+          "data": {
+            "name": "Name",
+            "source_entity": "Energy or power sensor",
+            "power_entity": "Power sensor for current cost (optional)",
+            "exclude_entities": "Leave out (optional)"
+          },
+          "data_description": {
+            "source_entity": "An energy sensor (kWh) is best: its history is exact. A power sensor (W) works from its hourly average.",
+            "power_entity": "Only needed if the main sensor measures energy and you want a live cost per hour.",
+            "exclude_entities": "Sensors for loads this one also measures, such as a hot tub on the house board, so they aren't counted twice."
+          }
+        }
+      },
+      "error": {
+        "no_statistics": "No long-term energy or power statistics for that sensor. It needs a state class, and a new sensor needs up to an hour.",
+        "excludes_itself": "A device can't be left out of itself."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "cost_today": {
+        "name": "Today"
+      },
+      "cost_yesterday": {
+        "name": "Yesterday"
+      },
+      "cost_this_month": {
+        "name": "This month"
+      },
+      "total_cost": {
+        "name": "Total"
+      },
+      "current_cost": {
+        "name": "Now"
+      }
+    }
+  }
+}
