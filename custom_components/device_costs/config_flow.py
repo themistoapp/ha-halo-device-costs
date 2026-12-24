@@ -15,20 +15,41 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig, TextSelector
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers.selector import (
+    BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    TextSelector,
+)
 
 from .const import (
+    CONF_END_AFTER,
     CONF_EXCLUDE,
+    CONF_MIN_POWER,
     CONF_POWER_ENTITY,
     CONF_PRICE_ENTITY,
+    CONF_SESSIONS,
     CONF_SOURCE_ENTITY,
+    CONF_START_AFTER,
+    CONF_TRACK,
     DOMAIN,
+    SESSION_DEFAULTS,
     SUBENTRY_DEVICE,
 )
 from .history import async_source_kind
 from .prices import parse_unit, provider_for
 
 USE = [SensorDeviceClass.ENERGY, SensorDeviceClass.POWER]
+
+
+def _number(low: float, high: float, step: float, unit: str) -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(min=low, max=high, step=step, unit_of_measurement=unit, mode=NumberSelectorMode.BOX)
+    )
 
 
 class DeviceCostsConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -105,6 +126,12 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
                 for entity_id in excluded:
                     if await async_source_kind(self.hass, entity_id) not in ("energy", "power"):
                         errors[CONF_EXCLUDE] = "no_statistics"
+            if not errors and user_input.get(CONF_SESSIONS, {}).get(CONF_TRACK):
+                power = user_input.get(CONF_POWER_ENTITY) or user_input[CONF_SOURCE_ENTITY]
+                if excluded:
+                    errors["base"] = "sessions_leave_out"
+                elif await async_source_kind(self.hass, power) != "power":
+                    errors["base"] = "sessions_need_power"
             if not errors:
                 title = user_input[CONF_NAME]
                 if step_id == "reconfigure":
@@ -125,6 +152,23 @@ class DeviceSubentryFlow(ConfigSubentryFlow):
                 ),
                 vol.Optional(CONF_EXCLUDE): EntitySelector(
                     EntitySelectorConfig(domain="sensor", device_class=USE, multiple=True)
+                ),
+                vol.Required(CONF_SESSIONS): section(
+                    vol.Schema(
+                        {
+                            vol.Required(CONF_TRACK, default=False): BooleanSelector(),
+                            vol.Required(CONF_MIN_POWER, default=SESSION_DEFAULTS[CONF_MIN_POWER]): _number(
+                                0.1, 10, 0.1, "kW"
+                            ),
+                            vol.Required(CONF_START_AFTER, default=SESSION_DEFAULTS[CONF_START_AFTER]): _number(
+                                0, 30, 1, "min"
+                            ),
+                            vol.Required(CONF_END_AFTER, default=SESSION_DEFAULTS[CONF_END_AFTER]): _number(
+                                1, 240, 1, "min"
+                            ),
+                        }
+                    ),
+                    {"collapsed": not current.get(CONF_SESSIONS, {}).get(CONF_TRACK, False)},
                 ),
             }
         )

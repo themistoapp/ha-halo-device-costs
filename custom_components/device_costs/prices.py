@@ -40,6 +40,9 @@ class PriceHistory:
         i = bisect_right(self._starts, moment)
         return self._prices[i - 1] if i else None
 
+    def with_price(self, price: Price) -> PriceHistory:
+        return PriceHistory([*(p for p in self._prices if p.start < price.start), price])
+
 
 def parse_unit(unit: str | None, currency: str) -> tuple[float, str] | None:
     """(factor to currency per kWh, currency) for a price sensor's unit, or None if it isn't a price."""

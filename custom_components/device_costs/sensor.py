@@ -15,16 +15,18 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
 from homeassistant.core import HomeAssistant, State, callback
-from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import PowerConverter
 
 from . import DeviceCostsConfigEntry
-from .const import CONF_EXCLUDE, CONF_POWER_ENTITY, CONF_SOURCE_ENTITY, DOMAIN
+from .const import BUSINESS, CONF_EXCLUDE, CONF_POWER_ENTITY, CONF_SOURCE_ENTITY, PERSONAL
 from .coordinator import CostCoordinator, DeviceCosts, Period
+from .entity import SessionEntity, device_info
 from .history import async_source_kind
+from .tracker import SessionTracker
 
 
 def _period_attrs(period: Period) -> dict[str, Any]:
@@ -76,6 +78,16 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: DeviceCostsConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
+    for device_id, tracker in coordinator.trackers.items():
+        device = entry.subentries[device_id]
+        async_add_entities(
+            [
+                SessionCostSensor(tracker, device, "session_cost"),
+                MonthCostSensor(tracker, device, BUSINESS),
+                MonthCostSensor(tracker, device, PERSONAL),
+            ],
+            config_subentry_id=device_id,
+        )
     for device_id, device in entry.subentries.items():
         entities: list[SensorEntity] = [CostSensor(coordinator, device, desc) for desc in SENSORS]
         # A circuit's live power includes the loads inside it, so its cost now would be wrong.
@@ -87,14 +99,6 @@ async def async_setup_entry(
             if power:
                 entities.append(CurrentCostSensor(coordinator, device, power))
         async_add_entities(entities, config_subentry_id=device_id)
-
-
-def _device_info(device: ConfigSubentry) -> DeviceInfo:
-    return DeviceInfo(
-        identifiers={(DOMAIN, device.subentry_id)},
-        name=f"{device.title} cost",
-        entry_type=DeviceEntryType.SERVICE,
-    )
 
 
 class CostSensor(CoordinatorEntity[CostCoordinator], SensorEntity):
@@ -111,7 +115,7 @@ class CostSensor(CoordinatorEntity[CostCoordinator], SensorEntity):
         self._device_id = device.subentry_id
         self._attr_unique_id = f"{device.subentry_id}_{description.key}"
         self._attr_native_unit_of_measurement = coordinator.currency
-        self._attr_device_info = _device_info(device)
+        self._attr_device_info = device_info(device)
 
     @property
     def _costs(self) -> DeviceCosts | None:
@@ -155,7 +159,7 @@ class CurrentCostSensor(SensorEntity):
         self._scale = coordinator.scale
         self._attr_unique_id = f"{device.subentry_id}_current_cost"
         self._attr_native_unit_of_measurement = f"{coordinator.currency}/h"
-        self._attr_device_info = _device_info(device)
+        self._attr_device_info = device_info(device)
 
     async def async_added_to_hass(self) -> None:
         @callback
@@ -174,3 +178,51 @@ class CurrentCostSensor(SensorEntity):
         if power is None or price is None or unit not in PowerConverter.VALID_UNITS:
             return None
         return round(PowerConverter.convert(power, unit, UnitOfPower.KILO_WATT) * price * self._scale, 4)
+
+
+class SessionCostSensor(SessionEntity, SensorEntity):
+    """The session so far while charging, then the last one."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_suggested_display_precision = 2
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        return self._tracker.currency
+
+    @property
+    def native_value(self) -> float | None:
+        return self._tracker.latest["cost"] if self._tracker.latest else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if (session := self._tracker.latest) is None:
+            return None
+        return {
+            "started": dt_util.utc_from_timestamp(session["start"]).isoformat(),
+            "energy_kwh": session["kwh"],
+            "peak_cost": session["peak_cost"],
+            "off_peak_cost": session["off_peak_cost"],
+            "use": session["mark"],
+        }
+
+
+class MonthCostSensor(SessionEntity, SensorEntity):
+    """This month's sessions with one mark."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, tracker: SessionTracker, device: ConfigSubentry, mark: str) -> None:
+        super().__init__(tracker, device, f"{mark}_this_month")
+        self._mark = mark
+        self._attr_native_unit_of_measurement = tracker.currency
+
+    @property
+    def native_value(self) -> float:
+        return self._tracker.month()[self._mark]["cost"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        month = self._tracker.month()[self._mark]
+        return {"energy_kwh": month["kwh"], "sessions": month["count"]}

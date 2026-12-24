@@ -54,10 +54,61 @@ sensors everything counts as peak. To chart it, add a **Statistics graph** card,
 
 Standing charges aren't included.
 
+## EV charging sessions
+
+For a charger whose sensor measures only the charger, open **EV charging sessions** when adding
+or editing the device and turn on **Track charging sessions**. It needs a power sensor (W or
+kW). Each charge is then found, costed at the price at the time and kept.
+
+| Setting | Default | Use |
+|---|---|---|
+| Charging above | 1 kW | Power that counts as charging |
+| Starts after | 2 min | How long it must charge to count as a session |
+| Ends after | 15 min | How long charging must stop. Shorter pauses stay in one session |
+
+Changing these affects sessions from then on, not past ones.
+
+You also get **Charging**, **Session** (the cost so far, then the last one), **Business this
+month** and **Personal this month** sensors.
+
+### The card
+
+It comes with the integration. Add **EV charging** from the card picker, or:
+
+```yaml
+type: custom:ev-charging-card
+entity: binary_sensor.ev_cost_charging
+size: large # or small
+name: EV # optional
+```
+
+Tap Business or Personal to mark a session, and again to clear it. Tap the bottom row for each
+month's sessions and totals. A session belongs to the month it started in.
+
+### Past sessions
+
+Sessions are found in history too when you turn tracking on: exactly for as long as Home
+Assistant keeps detailed readings (10 days unless you changed `purge_keep_days`), and before
+that from hourly averages. Those older ones are marked "About", as their times are approximate
+and two charges close together may be joined.
+
+### Where they are kept
+
+- `.storage/device_costs.sessions` holds every session for good, with its kWh for each 5
+  minutes. It isn't part of the recorder, so clearing old history doesn't affect it, and it is
+  in Home Assistant's backups. Removing the device or the integration leaves it there: a device
+  added later with the same sensor gets its sessions back.
+- `<config>/device_costs/<name>_<year>-<month>.csv` is a spreadsheet of each month, rewritten
+  when it changes. The card's download button gives you the same file.
+
+If the sensor is unavailable, or Home Assistant is off, for up to an hour mid-charge, the gap is
+filled in at the last power known. After a longer gap the session ends where the readings stopped.
+
 ## Changing things
 
 Changing a device's name or sensors, or the price sensor, works its costs out again from
-history. Removing a device removes its costs; its own sensor's history isn't touched.
+history. Removing a device removes its costs, but not its charging
+sessions; its own sensor's history isn't touched.
 
 ## Development
 

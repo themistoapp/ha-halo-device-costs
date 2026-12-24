@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from . import history
 from .const import CONF_EXCLUDE, CONF_SOURCE_ENTITY, DOMAIN
 from .prices import PriceError, async_price_history
+from .tracker import SessionTracker
 
 _LOGGER = logging.getLogger(__name__)
 RETRY = timedelta(minutes=2)
@@ -50,6 +51,8 @@ class CostCoordinator(DataUpdateCoordinator[dict[str, DeviceCosts]]):
         self.scale = scale
         self.currency = currency
         self._lock = asyncio.Lock()
+        # Devices whose charging sessions are followed.
+        self.trackers: dict[str, SessionTracker] = {}
         # Per device: what its statistics were worked out from, and since when.
         self._store = marks_store(hass, entry.entry_id)
 

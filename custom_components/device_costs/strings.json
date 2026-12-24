@@ -50,6 +50,23 @@
             "source_entity": "An energy sensor (kWh) is best: its history is exact. A power sensor (W) works from its hourly average.",
             "power_entity": "Only needed if the main sensor measures energy and you want a live cost per hour.",
             "exclude_entities": "Sensors for loads this one also measures, such as a hot tub on the house board, so they aren't counted twice."
+          },
+          "sections": {
+            "sessions": {
+              "name": "EV charging sessions",
+              "description": "For a charger. Finds each charge in the power sensor, costs it and keeps it for good, for the EV charging card.",
+              "data": {
+                "track": "Track charging sessions",
+                "min_power": "Charging above",
+                "start_after": "Starts after",
+                "end_after": "Ends after"
+              },
+              "data_description": {
+                "min_power": "Power above this counts as charging.",
+                "start_after": "How long it must charge before it counts as a session.",
+                "end_after": "How long charging must stop before the session ends. Shorter pauses stay in one session."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -65,12 +82,31 @@
             "source_entity": "An energy sensor (kWh) is best: its history is exact. A power sensor (W) works from its hourly average.",
             "power_entity": "Only needed if the main sensor measures energy and you want a live cost per hour.",
             "exclude_entities": "Sensors for loads this one also measures, such as a hot tub on the house board, so they aren't counted twice."
+          },
+          "sections": {
+            "sessions": {
+              "name": "EV charging sessions",
+              "description": "For a charger. Finds each charge in the power sensor, costs it and keeps it for good, for the EV charging card.",
+              "data": {
+                "track": "Track charging sessions",
+                "min_power": "Charging above",
+                "start_after": "Starts after",
+                "end_after": "Ends after"
+              },
+              "data_description": {
+                "min_power": "Power above this counts as charging.",
+                "start_after": "How long it must charge before it counts as a session.",
+                "end_after": "How long charging must stop before the session ends. Shorter pauses stay in one session."
+              }
+            }
           }
         }
       },
       "error": {
         "no_statistics": "No long-term energy or power statistics for that sensor. It needs a state class, and a new sensor needs up to an hour.",
-        "excludes_itself": "A device can't be left out of itself."
+        "excludes_itself": "A device can't be left out of itself.",
+        "sessions_need_power": "Charging sessions need a power sensor (W or kW). Choose one as the main sensor or as the power sensor.",
+        "sessions_leave_out": "Charging sessions need a sensor that measures only the charger, so they can't be used with Leave out."
       },
       "abort": {
         "reconfigure_successful": "Saved."
@@ -93,6 +129,20 @@
       },
       "current_cost": {
         "name": "Now"
+      },
+      "session_cost": {
+        "name": "Session"
+      },
+      "business_this_month": {
+        "name": "Business this month"
+      },
+      "personal_this_month": {
+        "name": "Personal this month"
+      }
+    },
+    "binary_sensor": {
+      "charging": {
+        "name": "Charging"
       }
     }
   }

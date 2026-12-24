@@ -106,7 +106,7 @@ def edf(hass, failing=False):
         calls.append(call.data)
         if state["failing"]:
             raise HomeAssistantError("EDF is down")
-        day = datetime.fromisoformat(call.data["start"]).replace(hour=0)
+        day = datetime.fromisoformat(call.data["start"]).replace(hour=0, minute=0)
         rates = []
         while day < datetime.fromisoformat(call.data["end"]):
             rates.append({"start": day.isoformat(), "price": OFF, "off_peak": True})
@@ -236,11 +236,11 @@ async def test_flows(hass, setup):
 
     sub = await hass.config_entries.subentries.async_init((entry.entry_id, "device"), context={"source": "user"})
     sub = await hass.config_entries.subentries.async_configure(
-        sub["flow_id"], {"name": "Spa", "source_entity": "sensor.nothing"}
+        sub["flow_id"], {"name": "Spa", "source_entity": "sensor.nothing", "sessions": {}}
     )
     assert sub["errors"] == {"source_entity": "no_statistics"}
     sub = await hass.config_entries.subentries.async_configure(
-        sub["flow_id"], {"name": "Spa", "source_entity": "sensor.spa"}
+        sub["flow_id"], {"name": "Spa", "source_entity": "sensor.spa", "sessions": {}}
     )
     assert sub["type"] is FlowResultType.CREATE_ENTRY
     await settle(hass)
