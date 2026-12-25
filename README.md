@@ -82,7 +82,7 @@ size: large # or small
 name: EV # optional
 ```
 
-Tap Business or Personal to mark a session, and again to clear it. Tap the bottom row for each
+The title bar says whether it is charging, and at what power. Tap Business or Personal to mark a session, and again to clear it. Tap the bottom row for each
 month's sessions and totals. A session belongs to the month it started in.
 
 ### Past sessions

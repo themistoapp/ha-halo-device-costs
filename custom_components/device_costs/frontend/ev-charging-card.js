@@ -6,6 +6,7 @@ const RETRY = 10000;
 const MARKS = [["business", "Business"], ["personal", "Personal"]];
 const ICON = {
   bolt: "M7 2v11h3v9l7-12h-4l4-8z",
+  close: "M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z",
   back: "M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z",
   next: "M8.6 16.6 10 18l6-6-6-6-1.4 1.4L13.2 12z",
   save: "M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z",
@@ -50,7 +51,7 @@ class EvChargingCard extends HTMLElement {
   disconnectedCallback() { this._unsubscribe(); }
 
   getCardSize() { return this._small ? 4 : 9; }
-  getGridOptions() { return { columns: 12, rows: "auto", min_columns: 9, min_rows: this._small ? 3 : 6 }; }
+  getGridOptions() { return { columns: 12, rows: "auto", min_columns: 9, min_rows: this._small ? 4 : 6 }; }
   get _small() { return this._config?.size === "small"; }
 
   _unsubscribe() {
@@ -178,21 +179,20 @@ class EvChargingCard extends HTMLElement {
 
   _main(d) {
     const s = d.session, on = d.charging, name = esc(this._config.name || d.name);
-    const status = !d.ready ? "Reading past sessions…" : on ? `Charging${d.kw != null ? ` at ${d.kw.toFixed(1)} kW` : ""}` : "Not charging";
-    const head = `${icon("bolt", on ? "bolt on" : "bolt")}<div class="who"><div class="name cut">${name}</div><div class="status cut${on ? " on" : ""}">${status}</div></div>`;
-    if (!s) return `<div class="main"><div class="head">${head}</div><div class="empty">${d.ready ? "No sessions yet. The next charge will show here." : ""}</div></div>`;
+    const status = !d.ready ? "Reading past sessions…" : on ? `Charging${d.kw != null ? `<i class="wide"> · ${d.kw.toFixed(1)} kW</i>` : ""}` : "Not charging";
+    const head = `<div class="ttl"><b>${name}</b><span><span>${status}</span>${on ? icon("bolt", "bolt on") : ""}</span></div>`;
+    if (!s) return `${head}<div class="main"><div class="empty">${d.ready ? "No sessions yet. The next charge will show here." : ""}</div></div>`;
     const split = s.cost > 0 ? (s.off_peak_cost / s.cost) * 100 : 0;
     const bar = `<div class="bar" aria-hidden="true">${split > 0 ? `<i class="off" style="width:${split.toFixed(1)}%"></i>` : ""}${split < 100 && s.cost > 0 ? `<i class="peak"></i>` : ""}</div>`;
-    if (this._small) return `<div class="main">
-      <div class="head">${head}<div class="cost">${this._money(s.cost)}</div></div>
+    if (this._small) return `${head}<div class="main">
+      <div class="sum"><div class="cost">${this._money(s.cost)}</div><div class="right lab">${on ? `Since ${this._time(s.start)}` : this._day(s.start)}<br>${s.kwh.toFixed(1)} kWh</div></div>
       <div>${bar}<div class="line"><span>Off-peak <b>${this._money(s.off_peak_cost)}</b></span><span>Peak <b>${this._money(s.peak_cost)}</b></span></div></div>
       ${this._marks(s)}
     </div>`;
     const m = d.this_month, left = m.unmarked.count, any = left + m.business.count + m.personal.count;
     const kwh = (v) => (v == null ? "" : `<small>${v.toFixed(1)} kWh</small>`);
-    return `<div class="main">
-      <div class="head">${head}<div class="when"><div>${on ? `Since ${this._time(s.start)}` : this._day(s.start)}</div><div>${this._length(s)}</div></div></div>
-      <div class="sum"><div><div class="lab">${on ? "This session" : "Last session"}</div><div class="cost">${this._money(s.cost)}</div></div>
+    return `${head}<div class="main">
+      <div class="sum"><div><div class="lab">${on ? `Since ${this._time(s.start)}` : this._day(s.start)} · ${this._length(s)}</div><div class="cost">${this._money(s.cost)}</div></div>
         <div class="right"><div class="mid">${s.kwh.toFixed(1)} kWh</div><div class="lab">${on ? (d.cost_per_hour != null ? this._perHour(d.cost_per_hour) : "") : this._span(s)}</div></div></div>
       <div>${bar}<div class="bands"><div><div class="lab"><i class="off"></i>Off-peak</div><div class="mid">${this._money(s.off_peak_cost)} ${kwh(s.off_peak_kwh)}</div></div>
         <div class="right"><div class="lab"><i class="peak"></i>Peak</div><div class="mid">${kwh(s.peak_kwh)} ${this._money(s.peak_cost)}</div></div></div></div>
@@ -205,11 +205,10 @@ class EvChargingCard extends HTMLElement {
   _sessions(d) {
     const m = d.month, at = d.months.indexOf(m.key);
     const total = (k, label) => `<div><div class="t ${k}">${label}</div><div class="n">${this._money(m[k].cost)}</div><div class="k">${m[k].kwh.toFixed(1)} kWh</div></div>`;
-    return `<div class="bar2"><button type="button" class="txt" data-do="close">Back</button>
-        <button type="button" class="ic" data-do="export" aria-label="Export this month as a spreadsheet">${icon("save")}</button><span class="gap"></span>
+    return `<div class="bar2"><div class="mname">${esc(this._monthName(m.key, d.months))}</div><span class="gap"></span>
+        <button type="button" class="ic" data-do="export" aria-label="Export this month as a spreadsheet">${icon("save")}</button>
         <button type="button" class="ic" data-do="older" aria-label="Earlier month"${at < 0 || at >= d.months.length - 1 ? " disabled" : ""}>${icon("back")}</button>
-        <div class="mname">${esc(this._monthName(m.key, d.months))}</div>
-        <button type="button" class="ic" data-do="newer" aria-label="Later month"${at <= 0 ? " disabled" : ""}>${icon("next")}</button></div>
+        <button type="button" class="ic" data-do="newer" aria-label="Later month"${at <= 0 ? " disabled" : ""}>${icon("next")}</button><button type="button" class="ic" data-do="close" aria-label="Back to the session">${icon("close")}</button></div>
       <div class="totals">${total("business", "Business")}${total("personal", "Personal")}${total("unmarked", "Not marked")}</div>
       <div class="list">${m.sessions.map((s) => {
         const now = s.live && d.charging;
@@ -221,10 +220,10 @@ class EvChargingCard extends HTMLElement {
 
 // Matches Halo Cards' NSP cards: always dark, flat, Roboto. Keep the colours in step with nspStyles there.
 const STYLES = `
-  :host { display: block; height: 100%; --ink: #f2f2f2; --soft: #b9b9bb; --line: #2b2b2d; --card: #1d1d1e; --peak: #ff8a3d; --off: #84502c; --go: #4cd964; --biz: #8cc0ff; --own: #dcc8ff; }
+  :host { display: block; height: 100%; --pad: 20px; --ink: #f2f2f2; --soft: #b9b9bb; --line: #2b2b2d; --card: #1d1d1e; --peak: #ff8a3d; --off: #84502c; --go: #4cd964; --biz: #8cc0ff; --own: #dcc8ff; }
   ha-card { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; overflow: hidden; border: 0; border-radius: 8px; box-shadow: none; background: var(--card); color: var(--ink);
     font-family: Roboto, var(--ha-font-family-body, sans-serif); font-size: 16px; line-height: 1.2; font-variant-numeric: tabular-nums; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; container-type: inline-size; }
-  .large { min-height: 440px; } .small { min-height: 216px; }
+  .large { min-height: 440px; } .small { min-height: 232px; }
   button { font: inherit; color: inherit; border: 0; margin: 0; padding: 0; min-width: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   button:active:not(:disabled) { opacity: .5; }
   button:disabled { cursor: default; opacity: .3; }
@@ -232,28 +231,27 @@ const STYLES = `
   svg { display: block; width: 24px; height: 24px; fill: currentColor; }
   .cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .empty { margin: auto; padding: 20px; color: var(--soft); text-align: center; }
-  .main { flex: 1; min-height: 0; box-sizing: border-box; padding: 14px 16px 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+  .ttl { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 var(--pad); padding: 14px 0 12px; font-size: 15px; line-height: 1.2; color: var(--soft); border-bottom: 1px solid var(--line); }
+  .ttl b { font-size: 21px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ttl > span { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .ttl i.wide { white-space: pre; }
+  .ttl i { font-style: normal; }
+  .main { flex: 1; min-height: 0; box-sizing: border-box; padding: 14px var(--pad) 0; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
   .small .main { padding-bottom: 16px; }
-  .head { display: flex; align-items: center; gap: 10px; }
-  .bolt { flex: none; width: 44px; height: 44px; margin-left: -8px; color: #5c5c5f; }
+  .bolt { width: 20px; height: 20px; margin: -2px -4px -2px -2px; }
   .bolt.on { color: var(--go); animation: pulse 2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .bolt.on { animation: none; } }
-  .who { flex: 1; min-width: 0; }
-  .name { font-size: 18px; font-weight: 500; }
-  .status { margin-top: 3px; font-size: 15px; color: var(--soft); }
-  .on.status, .on.sub { color: var(--go); }
-  .when { flex: none; text-align: right; font-size: 15px; color: var(--soft); }
-  .when div + div { margin-top: 4px; }
+  .on.sub { color: var(--go); }
   .lab { font-size: 15px; color: var(--soft); }
   .mid { font-size: 20px; font-weight: 500; white-space: nowrap; }
   .mid small { font-size: 14px; font-weight: 400; color: var(--soft); }
   .right { text-align: right; }
   .sum { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-  .sum .cost { font-size: 60px; line-height: 64px; font-weight: 500; letter-spacing: -1px; }
+  .sum .cost { font-size: 60px; line-height: 64px; font-weight: 300; letter-spacing: -1px; }
   .sum .right { padding-bottom: 8px; }
   .sum .right .lab { margin-top: 4px; }
-  .small .cost { flex: none; font-size: 40px; line-height: 44px; font-weight: 500; }
+  .small .sum { align-items: center; } .small .sum .right { padding: 0; line-height: 1.4; } .small .cost { flex: none; font-size: 40px; line-height: 44px; font-weight: 300; }
   .bar { display: flex; gap: 3px; height: 12px; border-radius: 3px; overflow: hidden; background: var(--line); }
   .small .bar { height: 10px; }
   .bar .off { background: var(--off); }
@@ -265,12 +263,12 @@ const STYLES = `
   .bands .off { background: var(--off); } .bands .peak { background: var(--peak); }
   .line { display: flex; justify-content: space-between; margin-top: 8px; font-size: 15px; color: var(--soft); }
   .line b { font-weight: 500; color: var(--ink); }
-  .marks { display: flex; gap: 8px; }
-  .marks button { flex: 1; height: 48px; border-radius: 6px; font-weight: 500; background: #333335; color: #d6d6d8; }
+  .marks { display: flex; border-radius: 22px; background: var(--line); }
+  .marks button { flex: 1; height: 44px; border-radius: 22px; font-size: 15px; font-weight: 500; color: var(--soft); }
   .small .marks button { height: 44px; }
   .marks .business[aria-pressed="true"] { background: var(--biz); color: #111112; }
   .marks .personal[aria-pressed="true"] { background: var(--own); color: #111112; }
-  .foot { margin: 0 -16px; padding: 12px 16px 14px; border-top: 1px solid var(--line); text-align: left; display: flex; align-items: center; gap: 12px; }
+  .foot { margin: 0 calc(-1 * var(--pad)); padding: 12px var(--pad) 14px; border-top: 1px solid var(--line); text-align: left; display: flex; align-items: center; gap: 12px; }
   .foot > span { flex: 1; min-width: 0; }
   .foot > span > span { display: block; }
   .foot .mo { flex: 1.1; font-weight: 500; }
@@ -279,37 +277,37 @@ const STYLES = `
   .chev { flex: none; color: var(--soft); }
   .t { font-size: 14px; color: var(--soft); }
   .t.business { color: var(--biz); } .t.personal { color: var(--own); }
-  .bar2 { flex: none; display: flex; align-items: center; height: 52px; padding: 0 4px; }
-  .txt { height: 48px; padding: 0 12px; font-size: 15px; font-weight: 500; color: var(--soft); }
+  .bar2 { flex: none; display: flex; align-items: center; height: 52px; margin: 0 var(--pad); border-bottom: 1px solid var(--line); } .bar2 .ic:last-child { margin-right: -12px; }
   .ic { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
   .ic[data-do="export"] { color: var(--soft); }
   .gap { flex: 1; }
-  .mname { width: 116px; text-align: center; font-weight: 500; white-space: nowrap; }
-  .totals { flex: none; display: flex; gap: 12px; padding: 6px 16px 14px; border-bottom: 1px solid var(--line); }
+  .mname { font-size: 21px; font-weight: 500; white-space: nowrap; }
+  .totals { flex: none; display: flex; gap: 12px; margin: 0 var(--pad); padding: 14px 0; border-bottom: 1px solid var(--line); }
   .totals > div { flex: 1; min-width: 0; }
   .n { margin-top: 2px; font-size: 26px; font-weight: 500; }
   .t.unmarked + .n { color: var(--soft); }
   .k { margin-top: 2px; font-size: 13px; color: var(--soft); }
   .list { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; }
   .list::-webkit-scrollbar { display: none; }
-  .row { display: flex; align-items: center; gap: 10px; height: 62px; box-sizing: border-box; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 10px; height: 62px; box-sizing: border-box; margin: 0 var(--pad); border-bottom: 1px solid var(--line); }
   .what { flex: 1; min-width: 0; }
   .day { font-weight: 500; white-space: nowrap; }
   .sub { margin-top: 4px; font-size: 13px; color: var(--soft); white-space: nowrap; }
   .amt { font-size: 18px; font-weight: 500; }
-  .row .marks { gap: 4px; }
+  
   .row .marks button { flex: none; width: 74px; height: 44px; font-size: 14px; }
   /* Phones and half-width columns. */
   @container (max-width: 400px) {
     .sum .cost { font-size: 48px; line-height: 52px; }
-    .row { height: auto; flex-wrap: wrap; padding: 10px 16px; }
-    .row .marks { flex: 1 0 100%; gap: 8px; }
+    .row { height: auto; flex-wrap: wrap; padding: 10px 0; }
+    .row .marks { flex: 1 0 100%; }
     .row .marks button { flex: 1; }
-    .mname { width: 88px; }
+    .mname { font-size: 17px; }
     .n { font-size: 20px; }
     .foot { gap: 8px; } .foot .mid { font-size: 18px; }
-    .when, .sum .right .lab { font-size: 14px; }
+    .sum .right .lab { font-size: 14px; }
   }
+  @container (max-width: 299px) { ha-card > * { --pad: 16px; } .ttl { font-size: 13px; } .ttl b { font-size: 17px; } .ttl .wide { display: none; } .sum .cost { font-size: 40px; line-height: 44px; } }
 `;
 
 const SCHEMA = [
